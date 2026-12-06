@@ -1,0 +1,38 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Outer glowing globe circle -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#00E5FF"
+        android:strokeWidth="5"
+        android:pathData="M54,18a36,36 0 1,0 0,72a36,36 0 1,0 0,-72z" />
+    <!-- Vertical meridian ellipse -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#4FC3F7"
+        android:strokeWidth="3.5"
+        android:pathData="M54,18 C40,30 40,78 54,90 C68,78 68,30 54,18 Z" />
+    <!-- Equator & latitudes -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#4FC3F7"
+        android:strokeWidth="3.5"
+        android:pathData="M18,54 L90,54" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#2979FF"
+        android:strokeWidth="3"
+        android:pathData="M24,36 Q54,44 84,36" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#2979FF"
+        android:strokeWidth="3"
+        android:pathData="M24,72 Q54,64 84,72" />
+    <!-- Compass needle accent -->
+    <path
+        android:fillColor="#00E5FF"
+        android:pathData="M54,40 L61,54 L54,68 L47,54 Z" />
+</vector>

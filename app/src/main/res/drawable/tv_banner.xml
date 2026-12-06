@@ -1,0 +1,85 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="320dp"
+    android:height="180dp"
+    android:viewportWidth="320"
+    android:viewportHeight="180">
+
+    <!-- Full-Bleed Deep Ocean Obsidian Gradient -->
+    <path android:pathData="M0,0h320v180h-320z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="0"
+                android:startY="0"
+                android:endX="320"
+                android:endY="180"
+                android:type="linear">
+                <item android:color="#0C254A" android:offset="0.0" />
+                <item android:color="#07152E" android:offset="0.55" />
+                <item android:color="#040B1A" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Soft Cyan Ambient Glows -->
+    <path
+        android:fillColor="#2400E5FF"
+        android:pathData="M160,12a78,78 0 1,0 0,156a78,78 0 1,0 0,-156z" />
+    <path
+        android:fillColor="#162979FF"
+        android:pathData="M270,-20a90,90 0 1,0 0,180a90,90 0 1,0 0,-180z" />
+
+    <!-- Subtle Decorative Speed Arcs -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#00E5FF"
+        android:strokeAlpha="0.16"
+        android:strokeWidth="2.5"
+        android:pathData="M-10,155 Q160,105 330,150" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#38BDF8"
+        android:strokeAlpha="0.12"
+        android:strokeWidth="2"
+        android:pathData="M-10,30 Q160,70 330,22" />
+
+    <!-- Large Centered Globe Circle -->
+    <path android:pathData="M160,28a62,62 0 1,0 0,124a62,62 0 1,0 0,-124z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="110"
+                android:startY="30"
+                android:endX="210"
+                android:endY="150"
+                android:type="linear">
+                <item android:color="#0EA5E9" android:offset="0.0" />
+                <item android:color="#1D4ED8" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Globe Latitude & Longitude Wireframe -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFF"
+        android:strokeAlpha="0.45"
+        android:strokeWidth="3.2"
+        android:pathData="M160,28a62,62 0 1,0 0,124a62,62 0 1,0 0,-124z" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFF"
+        android:strokeAlpha="0.38"
+        android:strokeWidth="2.6"
+        android:pathData="M160,28 C132,48 132,132 160,152 M160,28 C188,48 188,132 160,152 M100,90 L220,90 M112,60 Q160,72 208,60 M112,120 Q160,108 208,120" />
+
+    <!-- Bold Compass Needle Overlay -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M196,54 L168,98 L152,82 Z" />
+    <path
+        android:fillColor="#00E5FF"
+        android:pathData="M124,126 L152,82 L168,98 Z" />
+    <path
+        android:fillColor="#07152E"
+        android:pathData="M160,84a6,6 0 1,0 0,12a6,6 0 1,0 0,-12z" />
+</vector>
