@@ -122,7 +122,14 @@ data class UiStrings(
     val releaseNotesLabel: String,
     val updateNowApk: String,
     val openOnGithub: String,
-    val later: String
+    val later: String,
+    // Hybrid Fullscreen WebView Video HUD
+    val fsHudIntro: String,
+    val fsHudSeekFwd: (String?) -> String,
+    val fsHudSeekBack: (String?) -> String,
+    val fsHudPaused: (String) -> String,
+    val fsHudPlaying: (String) -> String,
+    val fsHudPlayPause: String
 )
 
 fun stringsFor(lang: AppLang): UiStrings = when (lang) {
@@ -237,7 +244,13 @@ fun stringsFor(lang: AppLang): UiStrings = when (lang) {
         releaseNotesLabel = "Sürüm Notları:",
         updateNowApk = "⬇ Güncelle (APK İndir & Kur)",
         openOnGithub = "🌐 GitHub'da Aç",
-        later = "Daha Sonra"
+        later = "Daha Sonra",
+        fsHudIntro = "◀▶ -10/+10 sn  •  OK Oynat/Duraklat  •  Çift OK: Çık  •  ▲▼: Fare İmleci",
+        fsHudSeekFwd = { t -> if (t != null) "⏩ +10 sn  •  $t" else "⏩ +10 sn" },
+        fsHudSeekBack = { t -> if (t != null) "⏪ -10 sn  •  $t" else "⏪ -10 sn" },
+        fsHudPaused = { t -> "⏸ Duraklatıldı  •  $t" },
+        fsHudPlaying = { t -> "▶ Oynatılıyor  •  $t" },
+        fsHudPlayPause = "⏯ Oynat / Duraklat"
     )
 
     AppLang.EN -> UiStrings(
@@ -351,6 +364,12 @@ fun stringsFor(lang: AppLang): UiStrings = when (lang) {
         releaseNotesLabel = "Release Notes:",
         updateNowApk = "⬇ Update (Download & Install APK)",
         openOnGithub = "🌐 Open on GitHub",
-        later = "Later"
+        later = "Later",
+        fsHudIntro = "◀▶ -10/+10s  •  OK Play/Pause  •  Double OK: Exit  •  ▲▼: Mouse Cursor",
+        fsHudSeekFwd = { t -> if (t != null) "⏩ +10s  •  $t" else "⏩ +10s" },
+        fsHudSeekBack = { t -> if (t != null) "⏪ -10s  •  $t" else "⏪ -10s" },
+        fsHudPaused = { t -> "⏸ Paused  •  $t" },
+        fsHudPlaying = { t -> "▶ Playing  •  $t" },
+        fsHudPlayPause = "⏯ Play / Pause"
     )
 }

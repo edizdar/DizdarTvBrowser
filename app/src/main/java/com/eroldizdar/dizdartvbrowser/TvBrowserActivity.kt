@@ -34,6 +34,7 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -63,6 +64,7 @@ import androidx.core.net.toUri
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.ByteArrayInputStream
+import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 
 class TvBrowserActivity : ComponentActivity() {
@@ -135,6 +137,7 @@ private fun TvBrowserScreen(
     var dismissedSidePromptForUrl by remember { mutableStateOf("") }
     var customFullscreenView by remember { mutableStateOf<View?>(null) }
     var customFullscreenCallback by remember { mutableStateOf<WebChromeClient.CustomViewCallback?>(null) }
+    var lastNormalOkMs by remember { mutableLongStateOf(0L) }
 
     var downloadStatus by remember { mutableStateOf<String?>(null) }
     var pendingSslError by remember { mutableStateOf<Pair<SslErrorHandler, String>?>(null) }
@@ -397,14 +400,42 @@ private fun TvBrowserScreen(
                         true
                     }
                     KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
+                        val clickNow = SystemClock.uptimeMillis()
+                        val isDoubleOk = (clickNow - lastNormalOkMs) in 60L..380L
+                        lastNormalOkMs = clickNow
                         webViewRef?.let { wv ->
-                            val now = SystemClock.uptimeMillis()
-                            val down = MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN, cursorX, cursorY, 0)
-                            val up = MotionEvent.obtain(now, now + 50, MotionEvent.ACTION_UP, cursorX, cursorY, 0)
+                            val down = MotionEvent.obtain(clickNow, clickNow, MotionEvent.ACTION_DOWN, cursorX, cursorY, 0)
+                            val up = MotionEvent.obtain(clickNow, clickNow + 35, MotionEvent.ACTION_UP, cursorX, cursorY, 0)
                             wv.dispatchTouchEvent(down)
                             wv.dispatchTouchEvent(up)
                             down.recycle()
                             up.recycle()
+                            if (isDoubleOk) {
+                                val density = context.resources.displayMetrics.density.coerceAtLeast(1f)
+                                val cssX = (cursorX / density).toInt()
+                                val cssY = (cursorY / density).toInt()
+                                wv.evaluateJavascript(
+                                    """
+                                    (function(){
+                                      var el = document.elementFromPoint($cssX, $cssY);
+                                      if (!el) return;
+                                      var v = el.tagName === 'VIDEO' ? el : (el.closest ? el.closest('video') : null);
+                                      if (!v) {
+                                        var vids = document.querySelectorAll('video');
+                                        for (var i=0; i<vids.length; i++){
+                                          var r = vids[i].getBoundingClientRect();
+                                          if ($cssX >= r.left && $cssX <= r.right && $cssY >= r.top && $cssY <= r.bottom) { v = vids[i]; break; }
+                                        }
+                                      }
+                                      if (v) {
+                                        if (v.requestFullscreen) { v.requestFullscreen(); }
+                                        else if (v.webkitEnterFullscreen) { v.webkitEnterFullscreen(); }
+                                      }
+                                    })();
+                                    """.trimIndent(),
+                                    null
+                                )
+                            }
                         }
                         true
                     }
@@ -1131,18 +1162,259 @@ private fun TvBrowserScreen(
             }
         }
 
-        // WebView Native In-Page Fullscreen Video Support
+        // WebView Native In-Page Fullscreen Video Support (Hybrid: D-pad Seek/Play + Double-OK Exit + Up/Down Virtual Mouse!)
         val fsView = customFullscreenView
         if (fsView != null) {
+            val fsFocusRequester = remember { FocusRequester() }
+            var fsSize by remember { mutableStateOf(IntSize(1920, 1080)) }
+            var fsCursorX by remember { mutableFloatStateOf(960f) }
+            var fsCursorY by remember { mutableFloatStateOf(540f) }
+            var showFsCursor by remember { mutableStateOf(false) }
+            var fsCursorActivityNonce by remember { mutableIntStateOf(0) }
+            var fsHudText by remember { mutableStateOf<String?>(null) }
+            var fsHudNonce by remember { mutableIntStateOf(0) }
+            var lastFsOkMs by remember { mutableLongStateOf(0L) }
+
+            fun formatFsSec(sec: Int): String {
+                val s = sec.coerceAtLeast(0)
+                val h = s / 3600
+                val m = (s % 3600) / 60
+                val r = s % 60
+                return if (h > 0) String.format(Locale.US, "%d:%02d:%02d", h, m, r) else String.format(Locale.US, "%02d:%02d", m, r)
+            }
+
+            fun sendFsVideoControl(action: String, fallbackKeyCode: Int? = null) {
+                val wv = webViewRef ?: return
+                val js = """
+                    (function(){
+                      function findVideos(doc){
+                        var list = [];
+                        try {
+                          var vs = doc.querySelectorAll('video');
+                          for (var i=0; i<vs.length; i++) list.push(vs[i]);
+                          var ifr = doc.querySelectorAll('iframe');
+                          for (var j=0; j<ifr.length; j++){
+                            try { if (ifr[j].contentDocument) list = list.concat(findVideos(ifr[j].contentDocument)); } catch(e){}
+                          }
+                        } catch(e){}
+                        return list;
+                      }
+                      var vids = findVideos(document);
+                      var v = null;
+                      for (var i=0; i<vids.length; i++){ if (!vids[i].paused || vids[i].readyState > 0) { v = vids[i]; break; } }
+                      if (!v && vids.length > 0) v = vids[0];
+                      if (!v) return "NONE";
+                      var act = "$action";
+                      if (act === "seek_fwd") {
+                        var dur = isFinite(v.duration) ? v.duration : (v.currentTime + 60);
+                        v.currentTime = Math.min(dur, v.currentTime + 10);
+                      } else if (act === "seek_back") {
+                        v.currentTime = Math.max(0, v.currentTime - 10);
+                      } else if (act === "toggle") {
+                        if (v.paused) { try { v.play(); } catch(e){} } else { try { v.pause(); } catch(e){} }
+                      }
+                      var cur = Math.floor(v.currentTime || 0);
+                      var total = isFinite(v.duration) ? Math.floor(v.duration) : 0;
+                      return "OK|" + (v.paused ? "1" : "0") + "|" + cur + "|" + total;
+                    })();
+                """.trimIndent()
+                wv.evaluateJavascript(js) { raw ->
+                    val cleaned = raw?.trim()?.removeSurrounding("\"") ?: "NONE"
+                    if (cleaned.startsWith("OK|")) {
+                        val parts = cleaned.split("|")
+                        val paused = parts.getOrNull(1) == "1"
+                        val cur = parts.getOrNull(2)?.toIntOrNull() ?: 0
+                        val total = parts.getOrNull(3)?.toIntOrNull() ?: 0
+                        val timeStr = if (total > 0) "${formatFsSec(cur)} / ${formatFsSec(total)}" else formatFsSec(cur)
+                        fsHudText = when (action) {
+                            "seek_fwd" -> strings.fsHudSeekFwd(timeStr)
+                            "seek_back" -> strings.fsHudSeekBack(timeStr)
+                            else -> if (paused) strings.fsHudPaused(timeStr) else strings.fsHudPlaying(timeStr)
+                        }
+                        fsHudNonce++
+                    } else if (fallbackKeyCode != null) {
+                        try {
+                            fsView.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, fallbackKeyCode))
+                            fsView.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, fallbackKeyCode))
+                        } catch (_: Exception) {}
+                        fsHudText = when (action) {
+                            "seek_fwd" -> strings.fsHudSeekFwd(null)
+                            "seek_back" -> strings.fsHudSeekBack(null)
+                            else -> strings.fsHudPlayPause
+                        }
+                        fsHudNonce++
+                    }
+                }
+            }
+
+            LaunchedEffect(fsView) {
+                fsHudText = strings.fsHudIntro
+                fsHudNonce++
+                delay(100)
+                runCatching { fsFocusRequester.requestFocus() }
+            }
+            LaunchedEffect(fsHudNonce) {
+                if (fsHudText != null) {
+                    delay(2500L)
+                    fsHudText = null
+                }
+            }
+            LaunchedEffect(fsCursorActivityNonce) {
+                if (fsCursorActivityNonce > 0) {
+                    showFsCursor = true
+                    delay(4000L)
+                    showFsCursor = false
+                }
+            }
+
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(Color.Black)
+                    .onSizeChanged {
+                        fsSize = it
+                        if (fsCursorX > it.width || fsCursorY > it.height) {
+                            fsCursorX = (it.width / 2f).coerceAtLeast(10f)
+                            fsCursorY = (it.height / 2f).coerceAtLeast(10f)
+                        }
+                    }
+                    .focusRequester(fsFocusRequester)
+                    .focusable()
+                    .onPreviewKeyEvent { ev ->
+                        val native = ev.nativeKeyEvent
+                        if (native.action != KeyEvent.ACTION_DOWN) return@onPreviewKeyEvent false
+                        val step = if (native.repeatCount > 3) 44f else 24f
+                        val maxX = (fsSize.width - 12).coerceAtLeast(100).toFloat()
+                        val maxY = (fsSize.height - 12).coerceAtLeast(100).toFloat()
+
+                        fun sendHoverMove() {
+                            try {
+                                val now = SystemClock.uptimeMillis()
+                                val hover = MotionEvent.obtain(now, now, MotionEvent.ACTION_HOVER_MOVE, fsCursorX, fsCursorY, 0)
+                                fsView.dispatchGenericMotionEvent(hover)
+                                hover.recycle()
+                            } catch (_: Exception) {}
+                        }
+
+                        when (native.keyCode) {
+                            KeyEvent.KEYCODE_DPAD_LEFT -> {
+                                if (showFsCursor) {
+                                    fsCursorX = (fsCursorX - step).coerceIn(8f, maxX)
+                                    fsCursorActivityNonce++
+                                    sendHoverMove()
+                                } else {
+                                    sendFsVideoControl("seek_back", KeyEvent.KEYCODE_DPAD_LEFT)
+                                }
+                                true
+                            }
+                            KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                                if (showFsCursor) {
+                                    fsCursorX = (fsCursorX + step).coerceIn(8f, maxX)
+                                    fsCursorActivityNonce++
+                                    sendHoverMove()
+                                } else {
+                                    sendFsVideoControl("seek_fwd", KeyEvent.KEYCODE_DPAD_RIGHT)
+                                }
+                                true
+                            }
+                            KeyEvent.KEYCODE_MEDIA_REWIND -> {
+                                sendFsVideoControl("seek_back", KeyEvent.KEYCODE_DPAD_LEFT)
+                                true
+                            }
+                            KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> {
+                                sendFsVideoControl("seek_fwd", KeyEvent.KEYCODE_DPAD_RIGHT)
+                                true
+                            }
+                            KeyEvent.KEYCODE_DPAD_UP -> {
+                                if (showFsCursor) {
+                                    fsCursorY = (fsCursorY - step).coerceIn(8f, maxY)
+                                }
+                                fsCursorActivityNonce++
+                                sendHoverMove()
+                                true
+                            }
+                            KeyEvent.KEYCODE_DPAD_DOWN -> {
+                                if (showFsCursor) {
+                                    fsCursorY = (fsCursorY + step).coerceIn(8f, maxY)
+                                }
+                                fsCursorActivityNonce++
+                                sendHoverMove()
+                                true
+                            }
+                            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_SPACE -> {
+                                sendFsVideoControl("toggle", KeyEvent.KEYCODE_SPACE)
+                                true
+                            }
+                            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
+                                val clickNow = SystemClock.uptimeMillis()
+                                val isDoubleOk = (clickNow - lastFsOkMs) in 60L..380L
+                                lastFsOkMs = clickNow
+                                if (isDoubleOk) {
+                                    customFullscreenCallback?.onCustomViewHidden()
+                                    customFullscreenView = null
+                                    customFullscreenCallback = null
+                                } else if (showFsCursor) {
+                                    fsCursorActivityNonce++
+                                    try {
+                                        val down = MotionEvent.obtain(clickNow, clickNow, MotionEvent.ACTION_DOWN, fsCursorX, fsCursorY, 0)
+                                        val up = MotionEvent.obtain(clickNow, clickNow + 40, MotionEvent.ACTION_UP, fsCursorX, fsCursorY, 0)
+                                        fsView.dispatchTouchEvent(down)
+                                        fsView.dispatchTouchEvent(up)
+                                        down.recycle()
+                                        up.recycle()
+                                    } catch (_: Exception) {}
+                                } else {
+                                    sendFsVideoControl("toggle", KeyEvent.KEYCODE_SPACE)
+                                }
+                                true
+                            }
+                            else -> false
+                        }
+                    }
             ) {
                 AndroidView(
                     factory = { fsView },
                     modifier = Modifier.fillMaxSize()
                 )
+                val hud = fsHudText
+                if (hud != null) {
+                    Surface(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(bottom = 28.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        color = Color(0xCC060A14),
+                        border = BorderStroke(1.dp, AccentCyan.copy(alpha = 0.7f))
+                    ) {
+                        Text(
+                            text = hud,
+                            color = TextPrimary,
+                            fontWeight = FontWeight.Bold,
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.padding(horizontal = 18.dp, vertical = 8.dp)
+                        )
+                    }
+                }
+                if (showFsCursor) {
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        drawCircle(
+                            color = AccentCyan.copy(alpha = 0.25f),
+                            radius = 18.dp.toPx(),
+                            center = Offset(fsCursorX, fsCursorY)
+                        )
+                        drawCircle(
+                            color = Color.White,
+                            radius = 7.dp.toPx(),
+                            center = Offset(fsCursorX, fsCursorY)
+                        )
+                        drawCircle(
+                            color = AccentCyan,
+                            radius = 9.dp.toPx(),
+                            center = Offset(fsCursorX, fsCursorY),
+                            style = Stroke(width = 2.5.dp.toPx())
+                        )
+                    }
+                }
             }
         }
 
